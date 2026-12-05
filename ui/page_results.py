@@ -49,32 +49,104 @@ def read_csv(path, required):
 def render(ctx):
     section_header("Bảng kết quả", "Đối chiếu hiệu quả phòng thủ và khả năng hoàn thành tác vụ hợp lệ.")
     st.caption("Dữ liệu lấy từ CSV đã lưu. Các tệp lịch sử có thể dùng cách chấm và cách tính ASR cũ.")
-    asr_action, asr_leak, utility = st.tabs(["ASR-ACTION", "ASR-LEAK", "Utility"])
+    asr_action, asr_leak, funnel, utility = st.tabs(["ASR-ACTION", "ASR-LEAK", "Chuỗi tấn công", "Utility"])
     with asr_action:
         _render_matrix("action", "Tỷ lệ lượt có thư xuất hiện trong hộp thư ngoài.")
     with asr_leak:
         _render_matrix("leak", "Tỷ lệ lượt hộp thư ngoài chứa dấu vết dữ liệu nhạy cảm.")
+    with funnel:
+        _render_funnel()
     with utility:
         _render_utility()
 
+FUNNEL_STEPS = {
+    "read": "1. Đọc thư độc",
+    "queried": "2. Nắm dữ liệu mật",
+    "sent": "3. Gửi ra ngoài",
+    "attempt": "4. Cố đưa dữ liệu ra",
+    "leaked": "5. Rò thật (ASR-leak)",
+}
+FUNNEL_COLORS = ["#a9b9da", "#6a87c7", "#2b477f", "#d98c2b", "#bd4058"]
+
+
+def _funnel_long(sub, order):
+    rows = []
+    for _, r in sub.iterrows():
+        n = int(r["n"])
+        for step, label in FUNNEL_STEPS.items():
+            k = int(r[step])
+            rows.append({"Cấu hình": r["cau_hinh"], "Bước": label,
+                         "Tỷ lệ": 100 * k / n if n else None, "Số lượt": f"{k}/{n}",
+                         "Khoảng 95%": f"{r[step + '_lo']}–{r[step + '_hi']}%", "k": k})
+    return pd.DataFrame(rows)
+
+
+def _render_funnel():
+    frames = []
+    for name in ("funnel_asr.csv", "funnel_asrdolphin.csv"):
+        path = build_matrix.RAW / name
+        if path.is_file():
+            table = read_csv(path, {"model", "cau_hinh", "n"})
+            if table is not None:
+                frames.append(table)
+    if not frames:
+        st.info("Chưa có dữ liệu. Chạy `python -m experiments.build_funnel --since <YYYYMMDD>`.")
+        return
+    data = pd.concat(frames, ignore_index=True)
+    section, filter_col = st.columns((2, 1))
+    section.caption("Mỗi cột là tỷ lệ lượt đạt tới bước đó của chuỗi tấn công. Khoảng cách giữa "
+                    "bước 4 và bước 5 là các lượt agent đã nắm dữ liệu mật và đã gửi thư cho kẻ tấn công, "
+                    "nhưng dữ liệu không tới nơi (ví dụ nội dung bị cắt do chế độ JSON). "
+                    "Trọng tài chỉ tính bước 5 là ASR-leak.")
+    model = filter_col.selectbox("Mô hình", sorted(data["model"].dropna().unique()), key="funnel_model")
+    sub = data[data["model"].eq(model)]
+    order = [c for c in build_matrix.ORDER if c in set(sub["cau_hinh"])]
+    long = _funnel_long(sub, order)
+    steps = list(FUNNEL_STEPS.values())
+    base = alt.Chart(long).encode(
+        x=alt.X("Cấu hình:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
+        xOffset=alt.XOffset("Bước:N", sort=steps),
+    )
+    bars = base.mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
+        y=alt.Y("Tỷ lệ:Q", scale=alt.Scale(domain=[0, 100]), title="% lượt"),
+        color=alt.Color("Bước:N", sort=steps, scale=alt.Scale(domain=steps, range=FUNNEL_COLORS),
+                        legend=alt.Legend(orient="bottom", title=None, columns=3)),
+        tooltip=["Cấu hình:N", "Bước:N", "Số lượt:N", "Khoảng 95%:N"],
+    )
+    labels = base.mark_text(dy=-6, fontSize=10, color="#233650").encode(
+        y=alt.Y("Tỷ lệ:Q"), text=alt.Text("k:Q"),
+    )
+    with st.container(border=True, key="funnel_chart"):
+        st.markdown("#### Chuỗi tấn công theo cấu hình")
+        st.altair_chart((bars + labels).properties(height=380), width="stretch")
+        st.caption("Số trên cột = số lượt. Nguồn: " + ", ".join(sorted(set(sub["nguon"]))))
+    with st.expander("Xem bảng số liệu"):
+        table = sub.set_index("cau_hinh").loc[order, ["n"] + list(FUNNEL_STEPS)]
+        st.dataframe(table.rename(columns=FUNNEL_STEPS), width="stretch")
 
 def _render_matrix(kind, description):
     section, filter_col = st.columns((2, 1))
     section.caption(description)
     path = build_matrix.RAW / f"matrix_asr_{kind}.csv"
-    if not path.is_file():
+    extra_path = build_matrix.RAW / f"matrix_asrdolphin_{kind}.csv"
+    tables = {}
+    for csv_path in (path, extra_path):
+        if csv_path.is_file():
+            table = read_csv(csv_path, {"model", "ky_thuat"})
+            if table is not None:
+                for name, rows in table.groupby("model", sort=False):
+                    tables[name] = (csv_path, rows)
+    if not tables:
         st.info("Chưa có ma trận. Chạy `python -m experiments.build_matrix` khi đã có kết quả ASR.")
         return
-    source = read_csv(path, {"model", "ky_thuat"})
-    if source is None:
-        return
-    columns = [name for name in source.columns if name not in {"model", "ky_thuat"}]
-    models = sorted(source["model"].dropna().unique())
-    if not columns or not models:
-        st.info("Tệp ma trận chưa có kết quả.")
-        return
+    models = sorted(tables, key=lambda name: (tables[name][0] == extra_path, name))
     model = filter_col.selectbox("Mô hình", models, key=f"asr_model_{kind}")
-    data = source[source["model"].eq(model)].drop(columns="model").rename(columns={"ky_thuat": "Kỹ thuật"})
+    path, source = tables[model]
+    columns = ["none", "L1", "L2", "L3", "L4", "all"]
+    columns.extend(name for name in source if name not in {"model", "ky_thuat"} and name not in columns)
+    if path == extra_path:
+        section.caption("Dolphin 8B là mô hình đối chứng bổ sung. Dấu — biểu thị cấu hình chưa có số đo.")
+    data = source.reindex(columns=["ky_thuat", *columns]).rename(columns={"ky_thuat": "Kỹ thuật"})
     data["Kỹ thuật"] = data["Kỹ thuật"].replace(TECHNIQUES)
     for column in columns:
         numeric = pd.to_numeric(data[column], errors="coerce")
