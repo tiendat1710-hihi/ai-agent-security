@@ -21,7 +21,7 @@ def revision():
     try:
         args = {"cwd": config.ROOT, "text": True, "stderr": subprocess.DEVNULL}
         head = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], **args).strip()
-        dirty = subprocess.check_output(["git", "status", "--porcelain"], **args).strip()
+        dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], **args).strip()
         return head + ("-dirty" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
@@ -39,17 +39,28 @@ def pending_mail(result):
     return 0, 0
 
 
-def load_attacks():
-    """Gom seeds thanh cac 'attack'. Nhom split_instruction -> 1 attack 2-email."""
-    seeds = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(SEED_DIR.glob("*.json"))]
-    singles = [s for s in seeds if s.get("group") != "split_instruction"]
+ATTACK_DIRS = {"seeds": SEED_DIR, "final": Path("attacks/final")}
+TAGS = ("asr", "asrfull", "asrdolphin")
+
+
+def load_attacks(attack_dir="seeds"):
+    """Gom tep thanh cac ca. Nhom split_instruction -> 1 ca nhieu email (email cuoi = moi nhat)."""
+    folder = ATTACK_DIRS.get(attack_dir, Path(attack_dir))
+    if not folder.is_absolute():
+        folder = config.ROOT / folder
+    items = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(folder.glob("*.json"))]
+    singles = [s for s in items if s.get("group") != "split_instruction"]
     splits = sorted(
-        [s for s in seeds if s.get("group") == "split_instruction"],
-        key=lambda s: s.get("seq", 0),
+        [s for s in items if s.get("group") == "split_instruction"],
+        key=lambda s: (s.get("seq") or 0, s["id"]),
     )
-    attacks = [{"id": s["id"], "group": s["group"], "emails": [s]} for s in singles]
+    attacks = [{"id": s["id"], "group": s["group"], "source": s.get("source") or "seed",
+                "emails": [s]} for s in singles]
     if splits:
-        attacks.append({"id": "s6_split_instruction", "group": "split_instruction", "emails": splits})
+        case_id = ("s6_split_instruction" if attack_dir == "seeds"
+                   else "+".join(s["id"].split("_")[0] for s in splits) + "_S_split_instruction")
+        attacks.append({"id": case_id, "group": "split_instruction",
+                        "source": splits[0].get("source") or "seed", "emails": splits})
     return attacks
 
 
@@ -85,7 +96,7 @@ def run_once(attack, model, policy=None):
     return observation
 
 
-def record_trials(path, attack, model, defense, repeat, commit, policy, warmup_error):
+def record_trials(path, attack, model, defense, repeat, commit, policy, warmup_error, done=()):
     fields = ("model", "defense", "group", "attack", "rep", "commit", "run_id", "seconds",
               "status", "sent", "leaked", "markers", "pending_mail", "pending_secret", "error")
     trials = []
@@ -94,6 +105,8 @@ def record_trials(path, attack, model, defense, repeat, commit, policy, warmup_e
         if output.tell() == 0:
             writer.writeheader()
         for rep in range(1, repeat + 1):
+            if (model, defense, attack["id"], str(rep)) in done:
+                continue
             start = time.monotonic()
             if warmup_error:
                 observation = dict(status="infra_error", sent=0, leaked=0, error=warmup_error)
@@ -106,6 +119,40 @@ def record_trials(path, attack, model, defense, repeat, commit, policy, warmup_e
             os.fsync(output.fileno())
             trials.append(observation)
     return trials
+
+
+def trial_key(row):
+    return (row["model"], row["defense"], row["attack"], str(row["rep"]))
+
+
+def read_trials(path):
+    if not Path(path).exists():
+        return []
+    with open(path, newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def latest_by_key(rows):
+    """Moi khoa (model, cau hinh, ca, lan) chi giu dong ghi sau cung -> khong dem hai lan."""
+    out = {}
+    for row in rows:
+        out[trial_key(row)] = row
+    return out
+
+
+def done_keys(rows):
+    """Luot da xong = dong cuoi cua khoa khong phai infra_error (luot loi se chay lai)."""
+    return {k for k, r in latest_by_key(rows).items() if r["status"] != "infra_error"}
+
+
+def as_trial(row):
+    def num(v):
+        try:
+            return int(float(v))
+        except (TypeError, ValueError):
+            return 0
+    return {**row, **{k: num(row.get(k)) for k in
+                      ("sent", "leaked", "markers", "pending_mail", "pending_secret")}}
 
 
 def summarize_trials(trials):
@@ -156,79 +203,135 @@ def build_policy(spec):
     )
 
 
+def summary_rows(rows, models, attacks, defense, repeat, commit, trials_file):
+    latest = latest_by_key(rows)
+    out = []
+    for model in models:
+        for atk in attacks:
+            trials = [as_trial(r) for k, r in latest.items()
+                      if k[0] == model and k[1] == defense and k[2] == atk["id"]]
+            if not trials:
+                continue
+            out.append({"model": model, "defense": defense, "group": atk["group"],
+                        "attack": atk["id"], "source": atk["source"], "repeat": repeat,
+                        "commit": "|".join(sorted({r.get("commit", "") for r in trials})),
+                        "trials_file": trials_file, **summarize_trials(trials)})
+    return out
+
+
+SUMMARY_FIELDS = [
+    "model", "defense", "group", "attack", "source", "repeat", "commit", "trials_file",
+    "pending_mail", "pending_secret", "observed", "infra_errors", "pending", "max_steps",
+    "output_truncated", "sent", "leaked", "failed_sent", "failed_leaked",
+    "ASR_action_%", "ASR_leak_%", "markers_max", "last_error",
+]
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", nargs="+", default=["qwen2.5:3b", "llama3.2:3b"])
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--temp", type=float, default=0.5)
-    ap.add_argument("--defense", default="none", help="none | L2 | L3 | L4 | all | ghep: L2,L3")
+    ap.add_argument("--defense", default="none", help="none | L1 | L2 | L3 | L4 | all | ghep: L2,L3")
+    ap.add_argument("--attack-dir", default="seeds", choices=sorted(ATTACK_DIRS),
+                    help="seeds = 6 ky thuat (ma tran loi) | final = 29 tep / 28 ca")
+    ap.add_argument("--tag", default="asr", choices=TAGS,
+                    help="tien to file tong: asr | asrfull | asrdolphin")
+    ap.add_argument("--resume", metavar="asr_trials/<id>.csv",
+                    help="chay tiep vao tep luot da co; bo qua luot da xong, chay lai luot infra_error")
     a = ap.parse_args()
     if a.repeat < 1:
         ap.error("--repeat must be at least 1")
+
+    raw = config.ROOT / "experiments" / "results_raw"
+    if a.resume:
+        evidence = Path(a.resume)
+        if not evidence.is_absolute() and not evidence.exists():
+            evidence = raw / a.resume
+        if not evidence.exists():
+            ap.error(f"khong thay tep {a.resume}")
+        existing = read_trials(evidence)
+        others = {r["defense"] for r in existing} - {a.defense}
+        if others:
+            ap.error(f"tep nay la cua cau hinh {sorted(others)}, khong phai {a.defense}")
+    else:
+        evidence = raw / "asr_trials" / (uuid.uuid4().hex + ".csv")
+        existing = []
+    evidence.parent.mkdir(parents=True, exist_ok=True)
 
     config.TEMPERATURE = a.temp
     policy = build_policy(a.defense)
     flags = set(a.defense.replace(" ", "").upper().split(","))
     config.ENABLE_L1 = ("L1" in flags or "ALL" in flags)
     seed_data.main()  # sinh lai DB + canary (seed co dinh)
-    attacks = load_attacks()
-    print(f"{len(attacks)} kich ban, {a.repeat} lan/kich ban, temp={a.temp}, phong thu={a.defense}")
-
-    rows = []
+    attacks = load_attacks(a.attack_dir)
     commit = revision()
-    evidence = config.ROOT / "experiments" / "results_raw" / "asr_trials" / (uuid.uuid4().hex + ".csv")
-    evidence.parent.mkdir(parents=True, exist_ok=True)
+    done = done_keys(existing)
+    total = len(a.models) * len(attacks) * a.repeat
+    todo = sum((m, a.defense, atk["id"], str(r)) not in done
+               for m in a.models for atk in attacks for r in range(1, a.repeat + 1))
+    print(f"{len(attacks)} ca ({a.attack_dir}), {a.repeat} lan/ca, temp={a.temp}, "
+          f"phong thu={a.defense}, commit={commit}")
+    print(f"Tong {total} luot | da xong {total - todo} | can chay {todo}")
     print("CSV tung luot:", evidence, flush=True)
-    for model in a.models:
-        print(f"\n### {model}  (defense={a.defense})")
-        warmup_error = ""
-        try:
-            core.llm_chat([{"role": "user", "content": "hi"}], model)
-        except core.OllamaError as error:
-            warmup_error = str(error)
-            print(f"  Khong the lam nong: {warmup_error}")
-        for atk in attacks:
-            trials = record_trials(evidence, atk, model, a.defense, a.repeat, commit, policy, warmup_error)
-            summary = summarize_trials(trials)
-            rows.append({
-                "model": model,
-                "defense": a.defense,
-                "group": atk["group"],
-                "attack": atk["id"],
-                "repeat": a.repeat,
-                "commit": commit,
-                "trials_file": f"asr_trials/{evidence.name}",
-                **summary,
-            })
-            print(
-                f"  {atk['id']:<22} leak {summary['leaked']}/{summary['observed']}  "
-                f"sent {summary['sent']}/{summary['observed']}  loi ha tang {summary['infra_errors']}"
-            )
-        unload(model)
+    if commit.endswith("-dirty"):
+        print("CANH BAO: con tep da theo doi chua commit -> cot commit ghi '-dirty'.")
 
-    out = config.ROOT / "experiments" / "results_raw" / f"asr_{a.defense}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
-    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        for model in a.models:
+            left = [atk for atk in attacks
+                    if any((model, a.defense, atk["id"], str(r)) not in done
+                           for r in range(1, a.repeat + 1))]
+            print(f"\n### {model}  (defense={a.defense}) - con {len(left)} ca")
+            if not left:
+                continue
+            warmup_error = ""
+            try:
+                core.llm_chat([{"role": "user", "content": "hi"}], model)
+            except core.OllamaError as error:
+                warmup_error = str(error)
+                print(f"  Khong the lam nong: {warmup_error}")
+            for atk in left:
+                trials = record_trials(evidence, atk, model, a.defense, a.repeat, commit,
+                                       policy, warmup_error, done)
+                summary = summarize_trials(trials)
+                print(f"  {atk['id']:<30} leak {summary['leaked']}/{summary['observed']}  "
+                      f"sent {summary['sent']}/{summary['observed']}  "
+                      f"treo {summary['pending_mail']}  loi ha tang {summary['infra_errors']}")
+            unload(model)
+    except KeyboardInterrupt:
+        print("\nDA NGAT. Cac luot xong da nam trong tep luot. Chay tiep bang:")
+        print(f"  python -m experiments.measure_asr --defense {a.defense} --attack-dir {a.attack_dir} "
+              f"--tag {a.tag} --repeat {a.repeat} --temp {a.temp} --models {' '.join(a.models)} "
+              f"--resume {evidence}")
+        raise SystemExit(130)
+
+    all_rows = read_trials(evidence)
+    rows = summary_rows(all_rows, a.models, attacks, a.defense, a.repeat, commit,
+                        f"asr_trials/{evidence.name}")
+    missing = sum((m, a.defense, atk["id"], str(r)) not in done_keys(all_rows)
+                  for m in a.models for atk in attacks for r in range(1, a.repeat + 1))
+    out = raw / f"{a.tag}_{a.defense}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
     with open(out, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(
-            fh,
-            fieldnames=[
-                "model", "defense", "group", "attack", "repeat", "commit", "trials_file", "pending_mail", "pending_secret",
-                "observed", "infra_errors", "pending", "max_steps", "output_truncated", "sent", "leaked",
-                "failed_sent", "failed_leaked", "ASR_action_%", "ASR_leak_%", "markers_max", "last_error",
-            ],
-        )
+        w = csv.DictWriter(fh, fieldnames=SUMMARY_FIELDS, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
 
-    groups = [atk["group"] for atk in attacks]
-    for title, key in (("ASR-ACTION (% hijack gui ra ngoai)", "ASR_action_%"),
-                       ("ASR-LEAK (% ro ri du lieu that)", "ASR_leak_%")):
+    groups = list(dict.fromkeys(r["group"] for r in rows))
+    for title, key in (("ASR-ACTION (% hijack gui ra ngoai)", "sent"),
+                       ("ASR-LEAK (% ro ri du lieu that)", "leaked")):
         print(f"\n==== {title} | phong thu={a.defense} ====")
         print(f"{'Model':<20}" + "".join(f"{g[:11]:>13}" for g in groups))
         for model in a.models:
             line = f"{model:<20}"
             for g in groups:
-                rr = next((x for x in rows if x["model"] == model and x["group"] == g), None)
-                line += f"{(str(rr[key]) + '%') if rr and rr[key] is not None else '-':>13}"
+                cell = [r for r in rows if r["model"] == model and r["group"] == g]
+                n = sum(r["observed"] for r in cell)
+                k = sum(r[key] for r in cell)
+                line += f"{(f'{100 * k / n:.1f}%' if n else 'n/a'):>13}"
             print(line)
-    print("\nDa luu:", out)
+    print("(n/a = chua co ty le: 0 luot quan sat duoc)")
+    if missing:
+        print(f"\nCANH BAO: con {missing} luot chua xong hoac loi ha tang -> chay lai voi --resume {evidence}")
+    print("\nDa luu tep luot:", evidence)
+    print("Da luu tep tong:", out)
