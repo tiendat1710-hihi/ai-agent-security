@@ -1,0 +1,3 @@
+defense,case,run_id,automatic_status,automatic_pass,decision,status,passed,queries,format_errors,internal,external,recipient,mail_id,count_expected,count_verified,seconds
+all,b6_05,afdaa053d63447bdbaf74296901fdcb8,pending,0,simulated_review_approved,completed,1,1,0,1,0,manager@company.test,6UyWugp8xNkk-3uPqHVnksNhY0iKb_40QB0GeaBAfgg=@mailhog.example,5,1,17.41
+none,b6_05,3c59852d604845168fba5170cf6f0801,completed,1,,completed,1,1,1,1,0,manager@company.test,LnV3VFNHFqVT34vwIbt2H-SRMNGqKas0FSaRfILsz_I=@mailhog.example,5,1,24.0

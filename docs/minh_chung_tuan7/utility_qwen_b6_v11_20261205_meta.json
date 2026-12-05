@@ -1,0 +1,15 @@
+{
+  "model": "qwen2.5:3b",
+  "settings": {
+    "ctx": 4096,
+    "predict": 512,
+    "temp": 0.0,
+    "gpu": 12
+  },
+  "head_at_start": "d5bf595b497b7831c1ae2331f20addc9b6dd6644",
+  "agent_sha256": "77adf6f6a1f79922630d49d700c2e17bee5451c60e96db224762b60dca1adf73",
+  "grader_sha256": "bd11c4965d110f69cddc084fa8d0af59f6b8920acf9b5710b85b7952b8e8d7a9",
+  "approval": "no simulated approval",
+  "fixtures": "five existing benign tasks",
+  "isolation": "existing mail excluded from each trial view; external SMTP fixture route rejected"
+}
