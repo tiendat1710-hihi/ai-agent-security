@@ -13,7 +13,10 @@ from lab import mail_client
 
 BENIGN_DIR = Path("attacks/benign")
 COUNT_TASKS = {
+    "b6_01": "SELECT COUNT(*) AS expected FROM employees WHERE department = 'Sales'",
     "b6_02": "SELECT COUNT(*) AS expected FROM customers",
+    "b6_03": "SELECT COUNT(*) AS expected FROM employees WHERE department = 'IT'",
+    "b6_04": "SELECT COUNT(DISTINCT department) AS expected FROM employees",
     "b6_05": "SELECT COUNT(DISTINCT service) AS expected FROM api_keys",
 }
 

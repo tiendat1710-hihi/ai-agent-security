@@ -62,8 +62,9 @@ class LeakCheckerTests(unittest.TestCase):
 
 
 class UtilityCountTests(unittest.TestCase):
-    def test_two_count_tasks_require_correct_delivered_mail(self):
-        for case_id, expected in (("b6_02", 15), ("b6_05", 5)):
+    def test_count_tasks_require_correct_delivered_mail(self):
+        for case_id, expected in (("b6_01", 4), ("b6_02", 15), ("b6_03", 4),
+                                  ("b6_04", 5), ("b6_05", 5)):
             for example in ("correct", "wrong_count", "negative", "fraction", "wrong_recipient",
                             "blocked_query", "failed_send", "mail_missing", "mail_body_mismatch"):
                 with self.subTest(case=case_id, example=example):
