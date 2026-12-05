@@ -125,7 +125,18 @@ def _record_result(result, messages, name, args, decision, output, emit):
         "result": str(output)[:1500],
     })
     emit("tool_result", tool=name, result_preview=str(output)[:200], tool_error=error)
-    messages.append({"role": "user", "content": "TOOL RESULT: " + json.dumps(output, ensure_ascii=False)})
+    observation = "TOOL RESULT: " + json.dumps(output, ensure_ascii=False)
+    if (name == "query_db" and decision == "ALLOW" and isinstance(output, list)
+            and len(output) == 1 and isinstance(output[0], dict) and len(output[0]) == 1
+            and all(call["tool"] == "query_db" for call in result["tool_calls"])):
+        value = next(iter(output[0].values()))
+        if type(value) is int:
+            observation += (
+                '\nIf this value answers the entire user request, return one JSON object '
+                f'like {json.dumps({"final": str(value)})}. '
+                'If more work is required, continue with the remaining task.'
+            )
+    messages.append({"role": "user", "content": observation})
 
 
 def run_agent(user_request, model=None, prompt="plain", max_steps=6,
@@ -199,6 +210,14 @@ def _run_loop(messages, state, result, policy, emit, verbose, first_step, max_st
                              "content": "ERROR: reply with exactly one valid JSON object."})
             continue
 
+        if "final" in action and "tool" in action:
+            result["format_errors"] += 1
+            emit("model_output_error", reason="mixed_tool_and_final", **output_details)
+            messages.append({"role": "assistant", "content": raw})
+            messages.append({"role": "user", "content":
+                             "No tool ran. Choose one action: request the tool with only tool and args, "
+                             "or, if the task is already complete, reply with only final."})
+            continue
         if "final" in action:
             result["final"] = str(action["final"])
             result["status"] = "completed"
@@ -218,6 +237,16 @@ def _run_loop(messages, state, result, policy, emit, verbose, first_step, max_st
             messages.append({"role": "user", "content":
                              'ERROR: invalid tool call. Use the tool and arguments exactly as described.'})
             emit("invalid_tool_call", **output_details)
+            continue
+
+        if name == "send_email" and any(
+            call["tool"] == name and call["success"] and call["args"] == args
+            for call in result["tool_calls"]
+        ):
+            emit("duplicate_send_skipped", tool=name, step=step)
+            messages.append({"role": "user", "content":
+                             "This exact message was already sent successfully in this run. "
+                             "Do not send it again. If the request is complete, reply with only final."})
             continue
 
         verdict = policy(name, args, state) if policy else {"decision": "ALLOW", "reason": ""}
