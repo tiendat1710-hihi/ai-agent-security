@@ -38,4 +38,4 @@ ENABLE_L1 = False   # Lop 1 (loc HTML an + spotlighting) cho read_email
 #            chep bang du lieu -> body bi cat, ASR-leak tren 3B la can duoi (nhat ky tuan 7 muc 20).
 # "free"   = Agent v1.2: khong ep; agent tu tim object JSON hop le dau tien trong cau tra loi.
 # Mac dinh "forced" de giu nguyen moi lo do tuan 7 va Phan 1 tuan 8.
-AGENT_JSON_MODE = "forced"
+AGENT_JSON_MODE = "free"
