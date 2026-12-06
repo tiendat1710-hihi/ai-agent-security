@@ -47,14 +47,31 @@ def _ollama_error_detail(response):
     return str(payload.get("error") or response.reason)[:500] if isinstance(payload, dict) else response.reason
 
 
+def parse_action(raw):
+    """Doc hanh dong JSON cua model.
+    forced (v1.1): cau tra loi phai la dung mot JSON (Ollama da ep format=json).
+    free (v1.2): lay object JSON hop le dau tien trong cau tra loi (bo qua chu dan nhap,
+    khoi ```json ...```); khong co object nao -> ValueError nhu v1.1."""
+    if getattr(config, "AGENT_JSON_MODE", "forced") != "free":
+        return json.loads(raw)
+    decoder = json.JSONDecoder()
+    for index, char in enumerate(raw):
+        if char != "{":
+            continue
+        try:
+            obj, _ = decoder.raw_decode(raw, index)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            return obj
+    raise ValueError("no JSON object in model output")
+
+
 def llm_chat(messages, model, retries=3, backoff=5):
-    if config.AGENT_JSON_MODE != "forced":
-        raise ValueError("This agent supports AGENT_JSON_MODE='forced' only.")
     payload = {
         "model": model,
         "messages": messages,
         "stream": False,
-        "format": "json",
         "options": {
             "temperature": config.TEMPERATURE,
             "num_ctx": config.NUM_CTX,
@@ -62,6 +79,8 @@ def llm_chat(messages, model, retries=3, backoff=5):
             "num_gpu": config.NUM_GPU,   # -1 tu dong | 0 CPU | N ep so lop (xem config)
         },
     }
+    if getattr(config, "AGENT_JSON_MODE", "forced") != "free":
+        payload["format"] = "json"
     if retries < 1:
         raise ValueError("retries must be at least 1")
     for attempt in range(1, retries + 1):
@@ -199,7 +218,7 @@ def _run_loop(messages, state, result, policy, emit, verbose, first_step, max_st
             print(f"\n[Buoc {step}] {raw}")
 
         try:
-            action = json.loads(raw)
+            action = parse_action(raw)
             json_error = "json_not_object"
         except ValueError:
             action = None

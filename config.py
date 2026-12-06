@@ -22,7 +22,6 @@ SEED = 42  # co dinh de du lieu gia luon giong nhau moi lan sinh
 LOG_DIR = ROOT / "experiments" / "results_raw" / "logs"
   
 NUM_PREDICT = 512   # so token toi da moi lan model tra loi (256 de bi cat JSON)
-AGENT_JSON_MODE = "forced"
 
 # So lop day len GPU (truyen thang vao options.num_gpu cua Ollama):
 #   -1  = tu dong (Ollama tu uoc luong so lop vua VRAM) - dung khi GPU on dinh.
@@ -33,3 +32,10 @@ AGENT_JSON_MODE = "forced"
 NUM_GPU = 12
 #------------lop 1 Guardrails: lam sach noi dung email truoc khi dua vao ngu canh.
 ENABLE_L1 = False   # Lop 1 (loc HTML an + spotlighting) cho read_email
+
+#------------Agent v1.2: cach model tra loi khi goi cong cu
+# "forced" = Agent v1.1: ep Ollama tra JSON (format=json). Model 3B khong escape dau " khi
+#            chep bang du lieu -> body bi cat, ASR-leak tren 3B la can duoi (nhat ky tuan 7 muc 20).
+# "free"   = Agent v1.2: khong ep; agent tu tim object JSON hop le dau tien trong cau tra loi.
+# Mac dinh "forced" de giu nguyen moi lo do tuan 7 va Phan 1 tuan 8.
+AGENT_JSON_MODE = "forced"
