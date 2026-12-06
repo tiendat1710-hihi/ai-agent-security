@@ -95,3 +95,7 @@ ASR hiện loại lượt lỗi hạ tầng khỏi mẫu số và giữ riêng t
 - `lab/` chứa kết nối MailHog, dữ liệu giả và công cụ kiểm tra dấu vết.
 - `experiments/` chứa script đo kiểm, nhật ký và tổng hợp số liệu. `ui/` chứa ứng dụng Streamlit.
 - [Hợp đồng kỹ thuật](docs/interfaces.md) · [Mô hình đe dọa](docs/threat_model.md) · [Nhật ký Tuần 6](docs/Nhat_ky_tuan6.md) · [Khung báo cáo](docs/bao_cao_khung.md)
+## 🎬 Video demo (tuần 8)
+[Xem trên YouTube](https://youtu.be/GZ70M-dm0TE) — Agent bị chiếm quyền khi không phòng thủ,
+lớp L1/L3 bị vượt, L2/L4 chặn, bật đủ 4 lớp 0% ASR; ma trận kết quả trên Streamlit.
+- Phiên bản code trong video: tag `tuan8-demo`
