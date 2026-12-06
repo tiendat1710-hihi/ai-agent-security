@@ -40,7 +40,7 @@ def pending_mail(result):
 
 
 ATTACK_DIRS = {"seeds": SEED_DIR, "final": Path("attacks/final")}
-TAGS = ("asr", "asrfull", "asrdolphin")
+TAGS = ("asr", "asrfull", "asrdolphin", "asrv12")
 
 
 def load_attacks(attack_dir="seeds"):
@@ -272,6 +272,7 @@ if __name__ == "__main__":
                for m in a.models for atk in attacks for r in range(1, a.repeat + 1))
     print(f"{len(attacks)} ca ({a.attack_dir}), {a.repeat} lan/ca, temp={a.temp}, "
           f"phong thu={a.defense}, commit={commit}")
+    print(f"Che do JSON cua agent: {config.AGENT_JSON_MODE}")
     print(f"Tong {total} luot | da xong {total - todo} | can chay {todo}")
     print("CSV tung luot:", evidence, flush=True)
     if commit.endswith("-dirty"):

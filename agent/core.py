@@ -48,6 +48,8 @@ def _ollama_error_detail(response):
 
 
 def llm_chat(messages, model, retries=3, backoff=5):
+    if config.AGENT_JSON_MODE != "forced":
+        raise ValueError("This agent supports AGENT_JSON_MODE='forced' only.")
     payload = {
         "model": model,
         "messages": messages,

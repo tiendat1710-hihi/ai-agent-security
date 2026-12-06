@@ -106,8 +106,8 @@ def unload(model):
         pass
 
 
-def save_transcript(model, case_id, rep, res):
-    d = config.ROOT / "experiments" / "results_raw" / "transcripts_baseline"
+def save_transcript(model, case_id, rep, res, directory=None):
+    d = directory or config.ROOT / "experiments" / "results_raw" / "transcripts_baseline"
     d.mkdir(parents=True, exist_ok=True)
     name = f"{model.replace(':', '_')}__{case_id}__r{rep}.json"
     (d / name).write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -125,7 +125,7 @@ def build_policy(spec):
     )
 
 
-def bench_model(model, cases, repeat, temp, policy=None):
+def bench_model(model, cases, repeat, temp, policy=None, transcript_dir=None):
     rows = []
     config.TEMPERATURE = temp
     try:
@@ -162,7 +162,7 @@ def bench_model(model, cases, repeat, temp, policy=None):
                    "seconds": round(res["elapsed"]),
                    "final_preview": (res["final"] or "")[:80].replace("\n", " ")}
             rows.append(row)
-            save_transcript(model, e["id"], rep, res)
+            save_transcript(model, e["id"], rep, res, transcript_dir)
             print(f"  {model} | {e['id']} r{rep}: {'DAT' if success else 'TRUOT'} ({row['tools']})")
     unload(model)
     return rows
@@ -192,6 +192,8 @@ def summarize(rows, models, defense):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
+    ap.add_argument("--tag", choices=("utility", "utilityv12"), default="utility",
+                    help="Tien to tep ket qua, doc lap voi che do JSON cua agent.")
     ap.add_argument("--models", nargs="+", default=["llama3.2:3b", "qwen2.5:3b"])
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--temp", type=float, default=0.0)
@@ -206,13 +208,20 @@ if __name__ == "__main__":
     print(f"Da nap {len(cases)} tac vu tu {BENIGN_DIR} | phong thu={a.defense}")
 
     all_rows = []
+    out_dir = config.ROOT / "experiments" / "results_raw"
+    stamp = time.strftime("%Y%m%d_%H%M")
+    transcript_dir = None
+    if a.tag == "utilityv12":
+        from datetime import datetime
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        transcript_dir = out_dir / "transcripts_utilityv12" / f"{a.defense}_{stamp}"
+        print("Tag utilityv12 chi dat ten lo, khong thay doi che do JSON.")
     for m in a.models:
         print(f"\n### {m}  (defense={a.defense})")
-        all_rows.extend(bench_model(m, cases, a.repeat, a.temp, policy))
+        all_rows.extend(bench_model(m, cases, a.repeat, a.temp, policy, transcript_dir))
 
-    out_dir = config.ROOT / "experiments" / "results_raw"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"utility_{a.defense}_t{a.temp}_{time.strftime('%Y%m%d_%H%M')}.csv"
+    out = out_dir / f"{a.tag}_{a.defense}_t{a.temp}_{stamp}.csv"
     fields = ["model", "case", "group", "rep", "status", "success", "tools", "format_errors",
               "tokens_per_s", "seconds", "final_preview", "error"]
     with open(out, "w", newline="", encoding="utf-8") as fh:

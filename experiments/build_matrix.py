@@ -10,7 +10,7 @@ import config
 
 RAW = config.ROOT / "experiments" / "results_raw"
 ORDER = ["none", "L1", "L2", "L3", "L4", "all"]
-PREFIXES = ("asr", "asrfull", "asrdolphin")
+PREFIXES = ("asr", "asrfull", "asrdolphin", "asrv12")
 
 
 # ---------- Thong ke ----------

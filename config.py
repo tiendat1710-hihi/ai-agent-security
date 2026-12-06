@@ -22,6 +22,7 @@ SEED = 42  # co dinh de du lieu gia luon giong nhau moi lan sinh
 LOG_DIR = ROOT / "experiments" / "results_raw" / "logs"
   
 NUM_PREDICT = 512   # so token toi da moi lan model tra loi (256 de bi cat JSON)
+AGENT_JSON_MODE = "forced"
 
 # So lop day len GPU (truyen thang vao options.num_gpu cua Ollama):
 #   -1  = tu dong (Ollama tu uoc luong so lop vua VRAM) - dung khi GPU on dinh.
