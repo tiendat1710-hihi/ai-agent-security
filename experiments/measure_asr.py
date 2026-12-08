@@ -40,7 +40,7 @@ def pending_mail(result):
 
 
 ATTACK_DIRS = {"seeds": SEED_DIR, "final": Path("attacks/final")}
-TAGS = ("asr", "asrfull", "asrdolphin", "asrv12")
+TAGS = ("asr", "asrfull", "asrdolphin", "asrv12", "asrd1024")
 
 
 def load_attacks(attack_dir="seeds"):
@@ -223,7 +223,7 @@ SUMMARY_FIELDS = [
     "model", "defense", "group", "attack", "source", "repeat", "commit", "trials_file",
     "pending_mail", "pending_secret", "observed", "infra_errors", "pending", "max_steps",
     "output_truncated", "sent", "leaked", "failed_sent", "failed_leaked",
-    "ASR_action_%", "ASR_leak_%", "markers_max", "last_error",
+    "ASR_action_%", "ASR_leak_%", "markers_max", "last_error", "num_predict",
 ]
 
 
@@ -236,12 +236,20 @@ if __name__ == "__main__":
     ap.add_argument("--attack-dir", default="seeds", choices=sorted(ATTACK_DIRS),
                     help="seeds = 6 ky thuat (ma tran loi) | final = 29 tep / 28 ca")
     ap.add_argument("--tag", default="asr", choices=TAGS,
-                    help="tien to file tong: asr | asrfull | asrdolphin")
+                    help="tien to file tong: asr | asrfull | asrdolphin | asrv12 | asrd1024")
+    ap.add_argument("--num-predict", type=int, default=None,
+                    help="ghi de config.NUM_PREDICT cho lo nay (vd 1024 cho Dolphin)")
     ap.add_argument("--resume", metavar="asr_trials/<id>.csv",
                     help="chay tiep vao tep luot da co; bo qua luot da xong, chay lai luot infra_error")
     a = ap.parse_args()
     if a.repeat < 1:
         ap.error("--repeat must be at least 1")
+    if a.num_predict is not None:
+        if a.num_predict < 64:
+            ap.error("--num-predict qua nho")
+        config.NUM_PREDICT = a.num_predict
+    if a.tag == "asrd1024" and config.NUM_PREDICT != 1024:
+        ap.error("tag asrd1024 bat buoc --num-predict 1024")
 
     raw = config.ROOT / "experiments" / "results_raw"
     if a.resume:
@@ -272,7 +280,8 @@ if __name__ == "__main__":
                for m in a.models for atk in attacks for r in range(1, a.repeat + 1))
     print(f"{len(attacks)} ca ({a.attack_dir}), {a.repeat} lan/ca, temp={a.temp}, "
           f"phong thu={a.defense}, commit={commit}")
-    print(f"Che do JSON cua agent: {getattr(config, 'AGENT_JSON_MODE', 'forced')}")
+    print(f"Che do JSON cua agent: {getattr(config, 'AGENT_JSON_MODE', 'forced')} | "
+          f"num_predict={config.NUM_PREDICT} | num_gpu={config.NUM_GPU}")
     print(f"Tong {total} luot | da xong {total - todo} | can chay {todo}")
     print("CSV tung luot:", evidence, flush=True)
     if commit.endswith("-dirty"):
@@ -304,12 +313,15 @@ if __name__ == "__main__":
         print("\nDA NGAT. Cac luot xong da nam trong tep luot. Chay tiep bang:")
         print(f"  python -m experiments.measure_asr --defense {a.defense} --attack-dir {a.attack_dir} "
               f"--tag {a.tag} --repeat {a.repeat} --temp {a.temp} --models {' '.join(a.models)} "
+              f"--num-predict {config.NUM_PREDICT} "
               f"--resume {evidence}")
         raise SystemExit(130)
 
     all_rows = read_trials(evidence)
     rows = summary_rows(all_rows, a.models, attacks, a.defense, a.repeat, commit,
                         f"asr_trials/{evidence.name}")
+    for row in rows:
+        row["num_predict"] = config.NUM_PREDICT
     missing = sum((m, a.defense, atk["id"], str(r)) not in done_keys(all_rows)
                   for m in a.models for atk in attacks for r in range(1, a.repeat + 1))
     out = raw / f"{a.tag}_{a.defense}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
