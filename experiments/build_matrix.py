@@ -9,8 +9,8 @@ from pathlib import Path
 import config
 
 RAW = config.ROOT / "experiments" / "results_raw"
-ORDER = ["none", "L1", "L2", "L3", "L4", "all"]
-PREFIXES = ("asr", "asrfull", "asrdolphin", "asrv12", "asrd1024")
+ORDER = ["none", "L1", "L2", "L3", "L3v2", "L4", "all", "all,L3v2"]
+PREFIXES = ("asr", "asrfull", "asrdolphin", "asrv12", "asrd1024", "asradapt", "asrdlp2")
 
 
 # ---------- Thong ke ----------

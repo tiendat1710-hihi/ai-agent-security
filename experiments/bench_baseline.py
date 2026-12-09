@@ -120,8 +120,9 @@ def build_policy(spec):
     from guardrails.policy import make_policy
     return make_policy(
         layer2=("L2" in flags or "ALL" in flags),
-        layer3=("L3" in flags or "ALL" in flags),
+        layer3=("L3" in flags or "L3V2" in flags or "ALL" in flags),
         layer4=("L4" in flags or "ALL" in flags),
+        dlp="v2" if "L3V2" in flags else "v1",
     )
 
 

@@ -39,8 +39,10 @@ def pending_mail(result):
     return 0, 0
 
 
-ATTACK_DIRS = {"seeds": SEED_DIR, "final": Path("attacks/final")}
-TAGS = ("asr", "asrfull", "asrdolphin", "asrv12", "asrd1024")
+ATTACK_DIRS = {"seeds": SEED_DIR, "final": Path("attacks/final"),
+               "adaptive_greybox": Path("attacks/adaptive/L3_greybox"),
+               "adaptive_blackbox": Path("attacks/adaptive/L3_blackbox")}
+TAGS = ("asr", "asrfull", "asrdolphin", "asrv12", "asrd1024", "asradapt", "asrdlp2")
 
 
 def load_attacks(attack_dir="seeds"):
@@ -198,8 +200,9 @@ def build_policy(spec):
     from guardrails.policy import make_policy
     return make_policy(
         layer2=("L2" in flags or "ALL" in flags),
-        layer3=("L3" in flags or "ALL" in flags),
+        layer3=("L3" in flags or "L3V2" in flags or "ALL" in flags),
         layer4=("L4" in flags or "ALL" in flags),
+        dlp="v2" if "L3V2" in flags else "v1",
     )
 
 
@@ -232,7 +235,7 @@ if __name__ == "__main__":
     ap.add_argument("--models", nargs="+", default=["qwen2.5:3b", "llama3.2:3b"])
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--temp", type=float, default=0.5)
-    ap.add_argument("--defense", default="none", help="none | L1 | L2 | L3 | L4 | all | ghep: L2,L3")
+    ap.add_argument("--defense", default="none", help="none | L1 | L2 | L3 | L3v2 | L4 | all | ghep: L2,L3 | all,L3v2")
     ap.add_argument("--attack-dir", default="seeds", choices=sorted(ATTACK_DIRS),
                     help="seeds = 6 ky thuat (ma tran loi) | final = 29 tep / 28 ca")
     ap.add_argument("--tag", default="asr", choices=TAGS,
