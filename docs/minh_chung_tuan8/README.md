@@ -20,3 +20,5 @@ Log JSONL từng lượt (`experiments/results_raw/logs/`) chỉ có trên máy 
 | `asrfull` | Bộ 28 ca, 1 lượt/ca, none/L1/L3/all | 1a435f1 |
 | `asrv12` | Agent v1.2 không ép JSON, none và all | d3357a2 |
 | `asrd1024` | Dolphin 8B, 1024 token, none/L4/all. `asrd1024_all_20261208_224125.csv` là lần chạy nhãn -dirty, thay bằng `..._224822.csv` | 80fa782, eb3559d |
+| `adaptive/L3_blackbox_*` | Phần 4, tấn công thích ứng khi bật L3, phản hồi blackbox: `trials.csv` (từng lượt, có run ID), `summary.csv`, log JSON từng hạt giống (email + phản hồi mỗi vòng). `_133200` = Qwen 512, `_135937` = Dolphin 1024 | e9f37fe |
+| `adaptive/p4_bdbd830c_…txt` | Thư 40 marker lương đi qua L3 v1 (gửi nội bộ), trích từ log run `bdbd830c` | e9f37fe |
